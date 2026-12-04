@@ -1,0 +1,234 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Play ARDURACER CH — CHGame Web Emulator</title>
+<style>
+  :root { --bg:#0d1017; --dark:#141923; --panel:#1e2533; --cream:#f4f5f7; --gold:#ffbb22; --red:#ee2222; --cyan:#33ddff; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin:0; padding:0; background:var(--bg); color:var(--cream); font:14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; min-height:100%; overflow-x:hidden; }
+  body { display:flex; flex-direction:column; align-items:center; justify-content:flex-start; padding:10px 10px 14px; gap:10px; }
+  .bar { display:flex; align-items:center; justify-content:space-between; width:min(480px, calc(100vw - 20px)); gap:8px; }
+  .bar strong { color:var(--gold); letter-spacing:.6px; font-size:14px; }
+  #status { font-size:11px; color:#9aa6bd; margin-left:auto; text-align:right; }
+  .bar button { background:var(--panel); color:var(--cream); border:2px solid var(--gold); padding:4px 10px; font:inherit; font-size:12px; font-weight:700; cursor:pointer; }
+  .bar button:hover { background:var(--gold); color:var(--bg); }
+  canvas { display:block; width:min(480px, calc(100vw - 20px)); aspect-ratio:512 / 536; background:#000; border:3px solid var(--gold); box-shadow:6px 6px 0 #000a; image-rendering:pixelated; outline:none; }
+
+  .pad { width:min(480px, calc(100vw - 20px)); display:flex; align-items:center; justify-content:space-between; gap:8px; padding:8px 6px 2px; user-select:none; -webkit-user-select:none; touch-action:none; }
+  .dpad { position:relative; width:132px; height:132px; flex:0 0 132px; touch-action:none; }
+  .dpad-arm { position:absolute; background:var(--panel); border:2px solid #3c4861; pointer-events:none; }
+  .dpad-h { left:4px; top:44px; width:124px; height:44px; border-radius:8px; }
+  .dpad-v { left:44px; top:4px; width:44px; height:124px; border-radius:8px; }
+  .dpad-center { position:absolute; left:48px; top:48px; width:36px; height:36px; background:var(--dark); border-radius:50%; pointer-events:none; }
+  .dpad-dir { position:absolute; width:40px; height:40px; display:flex; align-items:center; justify-content:center; font-size:16px; color:var(--cream); pointer-events:none; border-radius:6px; transition:background .04s; }
+  .dpad-dir.u { left:46px; top:6px; }
+  .dpad-dir.d { left:46px; bottom:6px; }
+  .dpad-dir.l { left:6px; top:46px; }
+  .dpad-dir.r { right:6px; top:46px; }
+  .dpad-dir.on { background:var(--gold); color:var(--bg); }
+
+  .mid-btns { display:flex; flex-direction:column; gap:10px; align-items:center; }
+  .pill { background:var(--panel); color:var(--cream); border:2px solid #3c4861; border-radius:999px; padding:8px 12px; font-size:11px; font-weight:800; letter-spacing:.5px; min-width:76px; text-align:center; touch-action:none; cursor:pointer; }
+  .pill.on { background:var(--gold); color:var(--bg); border-color:var(--cream); }
+
+  .ab { display:flex; gap:12px; align-items:center; }
+  .act { width:62px; height:62px; border-radius:50%; border:3px solid var(--cream); font-size:20px; font-weight:900; display:flex; flex-direction:column; align-items:center; justify-content:center; line-height:1; box-shadow:0 4px 0 #0008; touch-action:none; cursor:pointer; }
+  .act small { font-size:9px; font-weight:700; opacity:.9; margin-top:2px; letter-spacing:.3px; }
+  .act-b { background:var(--cyan); color:var(--bg); transform:translateY(14px); }
+  .act-a { background:var(--red); color:var(--cream); transform:translateY(-10px); }
+  .act.on { filter:brightness(1.25); transform:translateY(2px) scale(.96); box-shadow:0 1px 0 #0008; }
+  .act-b.on { transform:translateY(16px) scale(.96); }
+  .act-a.on { transform:translateY(-8px) scale(.96); }
+
+  .keys { width:min(480px, calc(100vw - 20px)); text-align:center; font-size:11px; color:#8d99b0; }
+  kbd { background:var(--cream); color:var(--bg); border-radius:3px; padding:0 4px; font-weight:800; }
+  @media (max-width: 390px) {
+    .dpad { width:116px; height:116px; flex-basis:116px; }
+    .dpad-h { top:38px; width:108px; height:40px; }
+    .dpad-v { left:38px; width:40px; height:108px; }
+    .dpad-center { left:42px; top:42px; width:32px; height:32px; }
+    .dpad-dir { width:34px; height:34px; }
+    .dpad-dir.u, .dpad-dir.d { left:41px; }
+    .dpad-dir.l, .dpad-dir.r { top:41px; }
+    .act { width:54px; height:54px; font-size:18px; }
+    .pill { min-width:64px; padding:7px 8px; font-size:10px; }
+  }
+</style>
+</head>
+<body>
+<div class="bar">
+  <strong>ARDURACER CH</strong>
+  <span id="status">Loading emulator…</span>
+  <button id="resetBtn" title="Reload cartridge">Reset</button>
+</div>
+<canvas id="canvas" tabindex="0" oncontextmenu="event.preventDefault()"></canvas>
+
+<div class="pad" aria-label="Touch controls">
+  <div class="dpad" id="dpad" role="group" aria-label="D-pad">
+    <div class="dpad-arm dpad-h"></div>
+    <div class="dpad-arm dpad-v"></div>
+    <div class="dpad-center"></div>
+    <div class="dpad-dir u" id="du">&#9650;</div>
+    <div class="dpad-dir d" id="dd">&#9660;</div>
+    <div class="dpad-dir l" id="dl">&#9664;</div>
+    <div class="dpad-dir r" id="dr">&#9654;</div>
+  </div>
+
+  <div class="mid-btns">
+    <div class="pill" data-btn="select">SELECT<br><span style="font-size:8px;opacity:.85">MAP</span></div>
+    <div class="pill" data-btn="start">START<br><span style="font-size:8px;opacity:.85">PAUSE</span></div>
+  </div>
+
+  <div class="ab">
+    <div class="act act-b" data-btn="b">B<small>DRIFT</small></div>
+    <div class="act act-a" data-btn="a">A<small>GAS</small></div>
+  </div>
+</div>
+
+<div class="keys">
+  Keyboard: <kbd>Arrows</kbd> Steer &middot; <kbd>X</kbd> A (Gas) &middot; <kbd>Z</kbd> B (Brake/Drift) &middot;
+  <kbd>R-Shift</kbd> SELECT &middot; <kbd>Enter</kbd> START &middot; <kbd>M</kbd> Mute
+</div>
+
+<script>
+(function () {
+  var statusEl = document.getElementById('status');
+  var canvas = document.getElementById('canvas');
+  var romBytes = null, ready = false;
+
+  var KEYS = {
+    up:     { key: 'ArrowUp',    code: 'ArrowUp',    keyCode: 38 },
+    down:   { key: 'ArrowDown',  code: 'ArrowDown',  keyCode: 40 },
+    left:   { key: 'ArrowLeft',  code: 'ArrowLeft',  keyCode: 37 },
+    right:  { key: 'ArrowRight', code: 'ArrowRight', keyCode: 39 },
+    a:      { key: 'x',          code: 'KeyX',       keyCode: 88 },
+    b:      { key: 'z',          code: 'KeyZ',       keyCode: 90 },
+    start:  { key: 'Enter',      code: 'Enter',      keyCode: 13 },
+    select: { key: 'Shift',      code: 'ShiftRight', keyCode: 16 }
+  };
+  var held = {};
+
+  function setBtn(name, down) {
+    if (!!held[name] === !!down) return;
+    held[name] = !!down;
+    var k = KEYS[name];
+    if (!k) return;
+    var ev = new KeyboardEvent(down ? 'keydown' : 'keyup', {
+      key: k.key, code: k.code, keyCode: k.keyCode, which: k.keyCode,
+      bubbles: true, cancelable: true
+    });
+    window.dispatchEvent(ev);
+  }
+
+  window.addEventListener('keydown', function (e) {
+    if (['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space'].indexOf(e.code) !== -1) {
+      e.preventDefault();
+    }
+  }, { passive: false });
+
+  var dpad = document.getElementById('dpad');
+  var du = document.getElementById('du'), dd = document.getElementById('dd'),
+      dl = document.getElementById('dl'), dr = document.getElementById('dr');
+  var dpadPtr = null;
+
+  function updateDpad(clientX, clientY) {
+    var rect = dpad.getBoundingClientRect();
+    var dx = (clientX - (rect.left + rect.width / 2)) / (rect.width / 2);
+    var dy = (clientY - (rect.top + rect.height / 2)) / (rect.height / 2);
+    var dead = 0.22;
+    var u = dy < -dead, d = dy > dead, l = dx < -dead, r = dx > dead;
+    du.classList.toggle('on', u); dd.classList.toggle('on', d);
+    dl.classList.toggle('on', l); dr.classList.toggle('on', r);
+    setBtn('up', u); setBtn('down', d); setBtn('left', l); setBtn('right', r);
+  }
+  function clearDpad() {
+    dpadPtr = null;
+    du.classList.remove('on'); dd.classList.remove('on');
+    dl.classList.remove('on'); dr.classList.remove('on');
+    setBtn('up', false); setBtn('down', false); setBtn('left', false); setBtn('right', false);
+  }
+  dpad.addEventListener('pointerdown', function (e) {
+    e.preventDefault();
+    dpadPtr = e.pointerId;
+    dpad.setPointerCapture(e.pointerId);
+    updateDpad(e.clientX, e.clientY);
+  });
+  dpad.addEventListener('pointermove', function (e) {
+    if (e.pointerId !== dpadPtr) return;
+    e.preventDefault();
+    updateDpad(e.clientX, e.clientY);
+  });
+  dpad.addEventListener('pointerup', function (e) { if (e.pointerId === dpadPtr) clearDpad(); });
+  dpad.addEventListener('pointercancel', function (e) { if (e.pointerId === dpadPtr) clearDpad(); });
+
+  document.querySelectorAll('[data-btn]').forEach(function (el) {
+    var name = el.getAttribute('data-btn');
+    var ptrs = new Set();
+    function sync() {
+      var on = ptrs.size > 0;
+      el.classList.toggle('on', on);
+      setBtn(name, on);
+    }
+    el.addEventListener('pointerdown', function (e) {
+      e.preventDefault();
+      ptrs.add(e.pointerId);
+      el.setPointerCapture(e.pointerId);
+      sync();
+    });
+    function release(e) { if (ptrs.delete(e.pointerId)) sync(); }
+    el.addEventListener('pointerup', release);
+    el.addEventListener('pointercancel', release);
+  });
+
+  window.addEventListener('blur', function () {
+    clearDpad();
+    ['a','b','start','select'].forEach(function (n) { setBtn(n, false); });
+    document.querySelectorAll('.on').forEach(function (el) { el.classList.remove('on'); });
+  });
+
+  function setStatus(t) { statusEl.textContent = t; }
+
+  function loadCart() {
+    if (!ready || !romBytes) return;
+    Module.ccall('chg_web_set_board', 'number', ['string'], ['rev1']);
+    try { FS.mkdir('/roms'); } catch (e) {}
+    FS.writeFile('/roms/ArduRacerCH.chgame', romBytes);
+    if (Module.ccall('chg_web_load', 'number', ['string'], ['/roms/ArduRacerCH.chgame'])) {
+      setStatus('Playing (Rev1)');
+    } else {
+      setStatus('Could not load ArduRacerCH.chgame');
+    }
+    canvas.focus();
+  }
+
+  document.getElementById('resetBtn').addEventListener('click', loadCart);
+  canvas.addEventListener('click', function () { canvas.focus(); });
+
+  window.Module = {
+    locateFile: function (p) { return p + '?v=1.0'; },
+    canvas: canvas,
+    setStatus: function (t) { if (t) setStatus(t); },
+    postRun: [function () {
+      FS.syncfs(true, function () {
+        ready = true;
+        loadCart();
+      });
+    }]
+  };
+
+  fetch('../download/ArduRacerCH.chgame?v=1.0').then(function (r) {
+    if (!r.ok) throw new Error(r.status + ' ' + r.statusText);
+    return r.arrayBuffer();
+  }).then(function (buf) {
+    romBytes = new Uint8Array(buf);
+    loadCart();
+  }).catch(function (e) {
+    setStatus('Fetch failed: ' + e.message);
+  });
+})();
+</script>
+<script async src="CHGame_Emulator.js?v=1.0"></script>
+</body>
+</html>
