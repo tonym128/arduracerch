@@ -1669,6 +1669,83 @@ static void updateMelody() {
   melIdx += 2;
 }
 
+// ------------------------------------------------------------------ reel AI autopilot
+#ifdef ARDURACER_REEL
+static uint16_t reelFrame = 0;
+
+static uint8_t rayClearance(int16_t wx, int16_t wy, uint8_t ang8) {
+  int16_t dx = sin256(ang8);
+  int16_t dy = -cos256(ang8);
+  uint8_t dist = 0;
+  for (uint8_t step = 8; step <= 88; step += 8) {
+    int16_t px = wx + (int16_t)((dx * (int16_t)step) >> 8);
+    int16_t py = wy + (int16_t)((dy * (int16_t)step) >> 8);
+    uint8_t s = sampleSurface(px, py);
+    if (s == 2) break; // off-road
+    dist = step;
+  }
+  return dist;
+}
+
+static uint8_t aiDriveButtons() {
+  uint8_t out = A_BUTTON; // always on gas
+  int16_t wx = (int16_t)(carX >> 8);
+  int16_t wy = (int16_t)(carY >> 8);
+  uint8_t a0 = (uint8_t)(carAng >> 8);
+
+  // 7 feeler rays: -48, -28, -14, 0, +14, +28, +48 (in 256-circle units: 1 unit = 1.4 deg)
+  static const int8_t OFF[7] = { -42, -24, -12, 0, 12, 24, 42 };
+  uint8_t clr[7];
+  for (uint8_t i = 0; i < 7; i++) {
+    clr[i] = rayClearance(wx, wy, (uint8_t)(a0 + OFF[i]));
+  }
+
+  int16_t leftScore  = (int16_t)clr[0] + (int16_t)clr[1] * 2 + (int16_t)clr[2] * 2;
+  int16_t rightScore = (int16_t)clr[6] + (int16_t)clr[5] * 2 + (int16_t)clr[4] * 2;
+  uint8_t fwd = clr[3];
+
+  int16_t diff = rightScore - leftScore;
+  if (diff < -24)      out |= LEFT_BUTTON;
+  else if (diff > 24)  out |= RIGHT_BUTTON;
+  else if (fwd < 40) {
+    // Tight corner ahead: commit to whichever side is more open
+    out |= (rightScore >= leftScore) ? RIGHT_BUTTON : LEFT_BUTTON;
+  }
+
+  // Trigger real Power Drift on tight corners at speed, release to fire Mini-Turbo!
+  int16_t spdSq = (int16_t)(((int32_t)carVx * carVx + (int32_t)carVy * carVy) >> 8);
+  if (drifting) {
+    // Hold drift until charged or straight opens up
+    if (driftCharge < 64 && fwd < 64 && surface != 2) {
+      out |= B_BUTTON;
+    }
+  } else if (fwd < 44 && spdSq > 360 && (out & (LEFT_BUTTON | RIGHT_BUTTON)) && surface != 2) {
+    out |= B_BUTTON;
+  }
+
+  return out;
+}
+
+static uint8_t reelDirector() {
+  reelFrame++;
+  // 0..90: Title screen
+  if (reelFrame == 90) { loadStage(0); state = ST_STAGE_SEL; return 0; }
+  // 90..180: Stage Select (Emerald Oval)
+  if (reelFrame == 180) { loadStage(0); zoomTick = 0; stopMelody(); state = ST_ZOOM; return 0; }
+  // Skip countdown quickly into Stage 1 race
+  if (state == ST_COUNTDOWN && countTick > 40) { lapActive = true; state = ST_RACE; }
+  // Cut to Stage 6 (Sunset Canyon) at frame 620
+  if (reelFrame == 620) { loadStage(5); lapActive = true; state = ST_RACE; return 0; }
+  // Cut to Stage 11 (Midnight Neon) at frame 940
+  if (reelFrame == 940) { loadStage(10); lapActive = true; state = ST_RACE; return 0; }
+  // Cut to Stage 16 (Alpine Frost) at frame 1260
+  if (reelFrame == 1260) { loadStage(15); lapActive = true; state = ST_RACE; return 0; }
+
+  if (state == ST_RACE) return aiDriveButtons();
+  return 0;
+}
+#endif
+
 // ------------------------------------------------------------------ main
 static uint32_t nextT = 0;
 
@@ -1698,6 +1775,9 @@ void loop() {
 
   chgame.pollButtons();
   bp = chgame.buttons();
+#ifdef ARDURACER_REEL
+  bp = reelDirector();
+#endif
   jp = bp & ~prevB;
   prevB = bp;
   rng ^= bp;

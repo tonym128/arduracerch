@@ -16,7 +16,7 @@
   }
   * { box-sizing: border-box; }
   body { margin:0; background:var(--bg); color:var(--text); font:17px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; }
-  img { image-rendering: pixelated; display:block; max-width:100%; }
+  img, video { image-rendering: pixelated; display:block; max-width:100%; }
   a { color:var(--cyan); }
   .wrap { max-width: 980px; margin: 0 auto; padding: 0 20px; }
   .checker { height:12px; background: repeating-conic-gradient(#fff 0% 25%, #0d1017 0% 50%) 0 0 / 12px 12px; }
@@ -38,8 +38,8 @@
   .btn:hover { transform: translate(-1px,-1px); box-shadow:5px 5px 0 #000; }
   section { padding: 44px 0 8px; }
   h2 { color:var(--gold); font-size:28px; margin:0 0 14px; }
-  .preview { max-width: 480px; margin: 0 auto; border:4px solid var(--gold); box-shadow:8px 8px 0 #000a; background:#000; }
-  .preview img { width:100%; height:auto; }
+  .preview { max-width: 512px; margin: 0 auto; border:4px solid var(--gold); box-shadow:8px 8px 0 #000a; background:#000; }
+  .preview video, .preview img { width:100%; height:auto; }
   .note { text-align:center; color:var(--muted); font-size:14px; margin-top:12px; }
   .shots { display:grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap:16px; margin-top: 8px; }
   .shots figure { margin:0; background:var(--surface); border:3px solid var(--border); padding:8px; }
@@ -91,11 +91,14 @@
   </section>
 
   <section id="preview">
-    <h2>Gameplay preview</h2>
+    <h2>Sizzle reel</h2>
     <div class="preview">
-      <img src="media/preview.gif" alt="ARDURACER CH emulator gameplay preview">
+      <video controls autoplay muted loop playsinline preload="metadata" poster="media/shot_title.png">
+        <source src="media/ArduRacerCH_sizzle.mp4" type="video/mp4">
+        <img src="media/preview.gif" alt="ARDURACER CH AI sizzle reel across all 4 biomes">
+      </video>
     </div>
-    <p class="note">Captured directly from the cycle-accurate CHGame emulator (Rev1). Works on both Rev0 &amp; Rev1 hardware.</p>
+    <p class="note">AI autopilot racing &amp; drifting across all 4 biomes (Emerald, Canyon, Midnight Neon, Alpine Frost) — recorded directly from the cycle-accurate CHGame emulator with audio.</p>
   </section>
 
   <section>
@@ -125,10 +128,10 @@
     <div class="shots">
       <figure><img src="media/shot_title.png" alt="Title screen"><figcaption>Animated title screen</figcaption></figure>
       <figure><img src="media/shot_stage.png" alt="Stage select"><figcaption>Stage select &amp; Dev Times</figcaption></figure>
-      <figure><img src="media/shot_zoom.png" alt="Smooth zoom-in"><figcaption>Continuous zoom-in intro</figcaption></figure>
-      <figure><img src="media/shot_count.png" alt="Starting gantry"><figcaption>F1 starting gantry</figcaption></figure>
-      <figure><img src="media/shot_race.png" alt="Racing on track"><figcaption>32-angle F1 car &amp; kerbs</figcaption></figure>
-      <figure><img src="media/shot_drift.png" alt="Drifting and skid marks"><figcaption>Skid marks &amp; live HUD</figcaption></figure>
+      <figure><img src="media/shot_emerald.png" alt="Emerald Circuit"><figcaption>Emerald Circuit</figcaption></figure>
+      <figure><img src="media/shot_canyon.png" alt="Sunset Canyon"><figcaption>Sunset Canyon</figcaption></figure>
+      <figure><img src="media/shot_neon.png" alt="Midnight Neon"><figcaption>Midnight Neon</figcaption></figure>
+      <figure><img src="media/shot_alpine.png" alt="Alpine Frost"><figcaption>Alpine Frost</figcaption></figure>
     </div>
   </section>
 
