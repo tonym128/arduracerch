@@ -2,14 +2,14 @@
 
 ![cover](media/cover.png)
 
-A top-down drift time-trial racer for the **CHGame** handheld — reimagining [ArduRacerFx](https://github.com/tonym128/ArduRacerFx) with all **20 original circuits** and **Dev Times**, 4 scenic 16-color biomes, an SRAM-resident tile engine, 2D drift/skid physics with Mini-Turbo boosts, holographic Ghost Car, and 4-stat Garage Tuning.
+A top-down drift time-trial racer for the **CHGame** handheld — featuring **50 circuits** and **Dev Times** across **10 scenic 16-color biomes** (the 20 [ArduRacerFx](https://github.com/tonym128/ArduRacerFx) classics, 20 new Earth/Cyber tracks with biome twists, and 10 low-gravity Moon stages), an SRAM-resident tile engine, 2D drift/skid physics with Mini-Turbo boosts, holographic Ghost Car, and 4-stat Garage Tuning.
 
 - **Play online in your browser**: <https://tonym128.github.io/arduracerch/>
 - **Download `.chgame` cart** (Rev0 & Rev1): [`download/ArduRacerCH.chgame`](download/ArduRacerCH.chgame)
 
 ## Features
 
-- **20 Circuits & Dev Times** across **4 Scenic 16-Color Biomes**: *Emerald Circuit*, *Sunset Canyon*, *Midnight Neon*, and *Alpine Frost*.
+- **50 Circuits & Dev Times** across **10 Scenic 16-Color Biomes**: *Emerald*, *Canyon*, *Midnight*, *Alpine*, *Volcano* (superheated fast-charge drift), *Coastal* (high-speed slipstream), *Jungle* (slick mud runoff), *Cyber* (overclocked hyper-speed), and *Lunar* & *Darkside* (10 low-gravity Moon tracks).
 - **SRAM-Resident (`RAMFUNC`) Tile Renderer**: 9 base 32×32 4-bit tiles transformed via symmetry into all 24 track/scenery tiles, powering 64×64 racing and a continuous zoom-in intro.
 - **2D Arcade Drift & Skid Physics**: fixed-point forward/lateral slip, **B + Steer Power Drifting**, **Tier 1 (Gold)** & **Tier 2 (Cyan)** Mini-Turbo boosts, and pixel-accurate **3-surface physics** (Asphalt, Rumble Kerbs, Off-Road).
 - **32-Angle F1 Car Sprite**, persistent tire skid marks, smoke/spark/dirt/nitro particles, velocity look-ahead camera, interpolated **Ghost Car**, live checkpoint split deltas, **4-Stat Garage Tuning**, Trophy Room, chiptune music, and flash saves.

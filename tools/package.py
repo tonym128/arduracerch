@@ -7,13 +7,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 GID  = "arduracerch"
 URL  = "https://tonym128.github.io/arduracerch/"
 DESC = (
-    "Reimagined top-down drift time-trial racer for CHGame featuring all 20 circuits "
-    "and Dev Times from ArduRacerFx across 4 scenic 16-color biomes (Emerald Circuit, "
-    "Sunset Canyon, Midnight Neon, Alpine Frost). Powered by an SRAM-resident scaled "
-    "tile renderer, 32-angle F1 car sprites, true 2D drift/skid physics with Tier 1 & 2 "
-    "Mini-Turbo boosts, pixel-accurate 3-surface detection, persistent tire skid marks, "
-    "holographic Time-Trial Ghost car, live checkpoint split deltas, 4-stat Garage "
-    "Tuning, Trophy Room, and flash saves."
+    "Top-down drift time-trial racer featuring 50 circuits across 10 scenic 16-color biomes from Earth to the Moon"
 )
 
 def load_bin(board):

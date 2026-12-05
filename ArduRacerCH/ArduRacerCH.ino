@@ -1,6 +1,5 @@
 // ARDURACER CH — Reimagined Top-Down Drift Time-Trial Racer for CHGame
-// All 20 circuits & Dev Times from ArduRacerFx, upgraded with:
-//   - 4 Scenic 16-Color Biomes (Emerald Circuit, Sunset Canyon, Midnight Neon, Alpine Frost)
+// 50 circuits across 10 Scenic 16-Color Biomes (Earth Classics, Volcano, Coastal, Jungle, Cyber & Moon):
 //   - SRAM-resident (RAMFUNC) 4-bit tile blitter with 2x race mode & continuous smooth zoom
 //   - 32-angle sculpted F1/GT car sprite with dynamic shadow, brake lights & nitro flames
 //   - True 2D arcade drift physics: slip angle, braking, power-drifting, Tier 1/2 Mini-Turbo boost
@@ -47,7 +46,8 @@ static uint16_t palette[16] = {
 };
 
 // Biome palettes override slots 1..9
-static const uint16_t BIOMES[4][9] = {
+static constexpr uint8_t NUM_BIOMES = 10;
+static const uint16_t BIOMES[NUM_BIOMES][9] = {
   // 0: EMERALD CIRCUIT (Stages 1-5)
   { RGB(4,4,5), RGB(6,6,7), RGB(13,13,10), RGB(14,2,2), RGB(15,15,14),
     RGB(3,10,3), RGB(2,7,2), RGB(6,13,4), RGB(9,6,3) },
@@ -60,14 +60,45 @@ static const uint16_t BIOMES[4][9] = {
   // 3: ALPINE FROST (Stages 16-20)
   { RGB(4,5,6), RGB(6,7,8), RGB(14,15,15), RGB(2,7,14), RGB(15,15,15),
     RGB(11,13,14), RGB(8,10,12), RGB(14,15,15), RGB(3,7,5) },
+  // 4: VOLCANO CALDERA (Stages 21-25) — Charred basalt, lava kerbs, molten cracks
+  { RGB(3,2,2), RGB(5,3,3), RGB(15,10,3), RGB(15,3,1), RGB(15,11,2),
+    RGB(4,2,2), RGB(2,1,1), RGB(14,4,1), RGB(7,3,2) },
+  // 5: COASTAL RIVIERA (Stages 26-30) — Sun-bleached tarmac, coral/teal kerbs, beach sand
+  { RGB(5,6,7), RGB(7,8,9), RGB(15,15,14), RGB(15,4,3), RGB(3,13,14),
+    RGB(14,12,7), RGB(2,9,12), RGB(15,15,13), RGB(3,11,5) },
+  // 6: JUNGLE RUINS (Stages 31-35) — Mossy stone road, Aztec gold/crimson kerbs, dense canopy
+  { RGB(4,5,4), RGB(6,7,5), RGB(14,12,6), RGB(14,10,2), RGB(12,2,2),
+    RGB(1,7,2), RGB(1,4,1), RGB(5,11,3), RGB(8,7,5) },
+  // 7: CYBER HYPERGRID (Stages 36-40) — Synthwave violet tarmac, neon-pink/cyan kerbs
+  { RGB(2,1,4), RGB(4,2,7), RGB(4,15,8), RGB(15,2,10), RGB(3,14,15),
+    RGB(3,1,6), RGB(1,0,3), RGB(8,2,13), RGB(3,11,14) },
+  // 8: LUNAR SEA (Stages 41-45) — Sunlit Moon regolith & NASA gold kerbs
+  { RGB(3,3,4), RGB(5,5,6), RGB(14,15,15), RGB(15,11,2), RGB(14,14,15),
+    RGB(8,8,9), RGB(5,5,6), RGB(12,12,13), RGB(4,9,13) },
+  // 9: DARKSIDE MOON (Stages 46-50) — Obsidian lunar craters & beacon kerbs
+  { RGB(2,2,4), RGB(4,4,7), RGB(5,15,14), RGB(14,3,13), RGB(15,13,4),
+    RGB(3,3,5), RGB(1,1,3), RGB(6,7,10), RGB(3,12,13) },
 };
 
-static const char * const BIOME_NAMES[4] = {
-  "EMERALD", "CANYON", "MIDNIGHT", "ALPINE"
+static const char * const BIOME_NAMES[NUM_BIOMES] = {
+  "EMERALD", "CANYON", "MIDNIGHT", "ALPINE",
+  "VOLCANO", "COASTAL", "JUNGLE", "CYBER",
+  "LUNAR", "DARKSIDE"
 };
+
+static const char * const OFFROAD_LABELS[NUM_BIOMES] = {
+  "GRASS", "SAND", "OFFRD", "SNOW",
+  "ASH", "SAND", "MUD", "GRID",
+  "DUST", "DUST"
+};
+
+static inline uint8_t biomeForStage(uint8_t stageIdx) {
+  uint8_t b = stageIdx / 5;
+  return b < NUM_BIOMES ? b : (NUM_BIOMES - 1);
+}
 
 static void setBiome(uint8_t stageIdx) {
-  uint8_t b = (stageIdx / 5) & 3;
+  uint8_t b = biomeForStage(stageIdx);
   for (uint8_t i = 0; i < 9; i++) palette[1 + i] = BIOMES[b][i];
   gfx_setPalette(palette, 16);
 }
@@ -189,7 +220,9 @@ static uint16_t rnd(uint16_t n) {
 }
 
 // Current stage info
-static uint8_t curStage = 0; // 0..19
+static uint8_t curStage = 0; // 0..NUM_STAGES-1
+static inline uint8_t curBiome() { return biomeForStage(curStage); }
+static inline bool isMoonStage() { return curStage >= 40; }
 static uint8_t mapSize = 10;
 static const uint8_t *mapPtr = STAGE_DATA;
 
@@ -538,12 +571,17 @@ static void spawnPart(int16_t wx, int16_t wy, int8_t vx, int8_t vy, uint8_t life
 
 // ------------------------------------------------------------------ stage loader
 static void applyTuning() {
-  // Base values matched to ArduRacerFx feel at 60 Hz, enhanced with Drift stat
-  // Each point = +/- 8-10% around default 4
+  // Base values matched to ArduRacerFx feel at 60 Hz, enhanced with Drift stat + Biome twists
+  uint8_t b = curBiome();
   stMaxSpeed  = 660 + (int16_t)(sd.tuneSpeed - 4) * 56;    // ~2.58 px/frame default
   stAccel     = 19  + (int16_t)(sd.tuneAccel - 4) * 2;     // punchy arcade launch
   stTurn      = 640 + (int16_t)(sd.tuneGrip  - 4) * 54;    // responsive steering
   stDriftRate = (uint8_t)(2 + (sd.tuneDrift >> 1));        // 2..5 charge speed
+
+  // Biome-specific racing twists:
+  if (b == 4) { stDriftRate++; }                           // VOLCANO: superheated tires charge drift faster
+  else if (b == 5) { stMaxSpeed += 32; }                   // COASTAL: high-speed Riviera slipstream (+5%)
+  else if (b == 7) { stMaxSpeed += 64; stAccel += 2; }     // CYBER: overclocked hyper-speed (+10%)
 }
 
 static void loadStage(uint8_t idx) {
@@ -650,14 +688,15 @@ static void updateRace() {
     if (!braking || vFwd < 180 || surface == 2) {
       // Release drift -> check Mini-Turbo!
       if (surface != 2 && driftCharge >= 28) {
+        uint8_t bonus = (curBiome() == 7) ? 6 : 0; // CYBER: extended hyper-boost
         if (driftCharge >= 62) {
           boostTier = 2;
-          boostTimer = (uint8_t)(46 + sd.tuneDrift * 4);
+          boostTimer = (uint8_t)(46 + sd.tuneDrift * 4 + bonus);
           shakeT = 8;
           playSfx(SFX_BOOST2);
         } else {
           boostTier = 1;
-          boostTimer = (uint8_t)(26 + sd.tuneDrift * 3);
+          boostTimer = (uint8_t)(26 + sd.tuneDrift * 3 + bonus);
           shakeT = 5;
           playSfx(SFX_BOOST1);
         }
@@ -748,33 +787,38 @@ static void updateRace() {
   surface = sampleSurface(wx, wy);
 
   if (surface == 2) {
-    // Off-road: heavy progressive drag toward 35% top speed
-    int16_t offCap = (int16_t)((stMaxSpeed * 35) / 100);
+    // Off-road: heavy progressive drag (volcano ash is extra harsh; lunar regolith is floatier)
+    uint8_t b = curBiome();
+    int16_t offPct = isMoonStage() ? 38 : (b == 4 ? 30 : 35);
+    int16_t offCap = (int16_t)((stMaxSpeed * offPct) / 100);
     if (vFwd > offCap) {
-      vFwd -= 20;
+      vFwd -= isMoonStage() ? 16 : (b == 4 ? 24 : 20);
       if (vFwd < offCap) vFwd = offCap;
     }
     if ((frame & 3) == 0 && vFwd > 80) {
-      spawnPart(wx, wy, (int8_t)(rnd(5) - 2), (int8_t)(rnd(5) - 2), 14, C_OFF1);
+      uint8_t pcol = isMoonStage() ? C_OFF2 : (b == 4 ? ((frame & 4) ? C_CAR_A : C_CAR_B) : (b == 7 ? C_CYAN : C_OFF1));
+      spawnPart(wx, wy, (int8_t)(rnd(5) - 2), (int8_t)(rnd(5) - 2), 14, pcol);
     }
   } else if (surface == 1 && vFwd > 250) {
     // Rumble kerb: subtle tactile vibration
     if ((frame & 3) == 0 && shakeT == 0) shakeT = 1;
   }
 
-  // Lateral grip damping (drifting = low lateral grip, normal = high grip, offroad = muddy slide)
+  // Lateral grip damping (drifting = low lateral grip, lunar = low-G floatier slide, jungle offroad = slick mud)
   if (drifting) {
-    vLat -= (vLat >> 3); // slides smoothly!
+    vLat -= isMoonStage() ? (vLat >> 4) : (vLat >> 3); // slides smoothly (extra floaty on Moon!)
     // Inject slight outward tail kick when carving
-    int16_t kick = (drifting == 1) ? 18 : -18;
+    int16_t kickMag = isMoonStage() ? 20 : 18;
+    int16_t kick = (drifting == 1) ? kickMag : -kickMag;
     vLat += kick;
     if (vLat > 260) vLat = 260;
     if (vLat < -260) vLat = -260;
   } else if (surface == 2) {
-    vLat -= (vLat >> 2); // muddy slide
+    vLat -= (curBiome() == 6) ? (vLat >> 3) : (vLat >> 2); // extra-slick jungle mud!
   } else {
-    // Snappy grip scaled by tuneGrip
-    int16_t damp = (int16_t)((vLat * (5 + (sd.tuneGrip >> 1))) >> 3);
+    // Snappy grip scaled by tuneGrip (subtly lighter in lunar gravity)
+    uint8_t baseGrip = isMoonStage() ? 4 : 5;
+    int16_t damp = (int16_t)((vLat * (baseGrip + (sd.tuneGrip >> 1))) >> 3);
     vLat -= damp;
     if (vLat > -10 && vLat < 10) vLat = 0;
   }
@@ -1110,7 +1154,7 @@ static void drawWorld(bool showHud) {
   } else if (drifting) {
     gfx_text(52, 1, "DRIFT", (driftCharge >= 62) ? C_CYAN : ((driftCharge >= 28) ? C_CAR_B : C_WHITE));
   } else if (surface == 2) {
-    gfx_text(52, 1, "GRASS", C_CAR_A);
+    gfx_text(52, 1, OFFROAD_LABELS[curBiome()], C_CAR_A);
   }
 
   // Speedometer + Drift Boost Charge Bar (top-right)
@@ -1199,7 +1243,7 @@ static void doTitle() {
   }
 
   // Animated scrolling race track backdrop!
-  setBiome((frame >> 8) * 5);
+  setBiome(((frame >> 8) % NUM_BIOMES) * 5);
   int16_t scroll = (int16_t)((frame * 2) & 63);
   for (int16_t y = -64; y < 128; y += 64) {
     blitTile64(0,  y + scroll, 23);
@@ -1308,7 +1352,7 @@ static void doStageSelect() {
   buf[0] = 'S'; buf[1] = 'T'; buf[2] = 'A'; buf[3] = 'G'; buf[4] = 'E'; buf[5] = ' ';
   fmtNum(buf + 6, curStage + 1);
   gfx_text(4, 2, buf, C_WHITE);
-  gfx_text(74, 2, BIOME_NAMES[(curStage / 5) & 3], C_CYAN);
+  gfx_text(74, 2, BIOME_NAMES[biomeForStage(curStage)], C_CYAN);
   gfx_text(4, 11, STAGE_NAMES[curStage], C_CAR_B);
 
   // Full color track preview (left)
@@ -1337,10 +1381,11 @@ static void doStageSelect() {
   gfx_hline(0, 96, 128, C_SILVER);
   gfx_text(4, 100, "UP/DN:STAGE  L:TUNE", C_WHITE);
   gfx_text(4, 111, "A:RACE   B:TITLE", C_CAR_B);
-  // Stage progress dots
+  // Stage progress bar (50 stages grouped in 10 biomes of 5: Earth=Green, New=Gold, Moon=Cyan)
   for (uint8_t i = 0; i < NUM_STAGES; i++) {
-    uint8_t c = (i == curStage) ? C_WHITE : ((i < sd.maxStage) ? C_GREEN : C_INK);
-    gfx_fillRect(4 + i * 6, 122, 4, 3, c);
+    uint8_t uc = (i >= 40) ? C_CYAN : ((i >= 20) ? C_CAR_B : C_GREEN);
+    uint8_t c = (i == curStage) ? C_WHITE : ((i < sd.maxStage) ? uc : C_INK);
+    gfx_fillRect(4 + i * 2 + (i / 5), 122, 2, 3, c);
   }
 }
 
@@ -1564,8 +1609,12 @@ static void doResults() {
 
 static void doTrophies() {
   if (sd.musicOn) playMelody(MEL_WIN, true);
-  if (JP(LEFT_BUTTON) || JP(RIGHT_BUTTON)) {
-    trophyPage ^= 1;
+  if (JP(LEFT_BUTTON)) {
+    trophyPage = (trophyPage + 4) % 5;
+    playSfx(SFX_CLICK);
+  }
+  if (JP(RIGHT_BUTTON)) {
+    trophyPage = (trophyPage + 1) % 5;
     playSfx(SFX_CLICK);
   }
   if (JP(A_BUTTON) || JP(B_BUTTON)) {
@@ -1577,7 +1626,10 @@ static void doTrophies() {
   gfx_clear(C_INK);
   gfx_fillRect(0, 0, 128, 16, C_ROAD0);
   gfx_hline(0, 16, 128, C_CAR_B);
-  txcShadow(4, trophyPage == 0 ? "TROPHIES 1-10" : "TROPHIES 11-20", C_CAR_B);
+  static const char * const TP_TITLES[5] = {
+    "TROPHIES 1-10", "TROPHIES 11-20", "TROPHIES 21-30", "TROPHIES 31-40", "MOON 41-50"
+  };
+  txcShadow(4, TP_TITLES[trophyPage], trophyPage == 4 ? C_CYAN : C_CAR_B);
 
   uint16_t score = 0;
   for (uint8_t s = 0; s < NUM_STAGES; s++) {
@@ -1611,7 +1663,8 @@ static void doTrophies() {
   buf[0] = 'S'; buf[1] = 'C'; buf[2] = 'O'; buf[3] = 'R'; buf[4] = 'E'; buf[5] = ':'; buf[6] = ' ';
   fmtNum(buf + 7, score);
   uint8_t p = 7; while (buf[p]) p++;
-  buf[p++] = '/'; buf[p++] = '1'; buf[p++] = '0'; buf[p++] = '0'; buf[p] = 0;
+  buf[p++] = '/';
+  fmtNum(buf + p, (uint16_t)NUM_STAGES * 5);
   txcShadow(96, buf, C_CYAN);
   txcShadow(112, "L/R:PAGE  B:BACK", C_SILVER);
 }
@@ -1755,7 +1808,7 @@ void setup() {
   audio::begin(SOUNDS, SFX_COUNT_N);
   initDefaultSave();
   SaveData tmp;
-  if (save::load(SAVE_MAGIC, 1, tmp)) {
+  if (save::load(SAVE_MAGIC, 3, tmp)) {
     sd = tmp;
     if (sd.maxStage < 1 || sd.maxStage > NUM_STAGES) sd.maxStage = 1;
   }
@@ -1795,7 +1848,7 @@ void loop() {
 
   gfx_wait();
   if (saveDue) {
-    save::store(SAVE_MAGIC, 1, sd);
+    save::store(SAVE_MAGIC, 3, sd);
     saveDue = false;
   }
 

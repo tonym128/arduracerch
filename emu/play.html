@@ -218,7 +218,7 @@
     }]
   };
 
-  fetch('../download/ArduRacerCH.chgame?v=1.1').then(function (r) {
+  fetch('../download/ArduRacerCH.chgame?v=1.2').then(function (r) {
     if (!r.ok) throw new Error(r.status + ' ' + r.statusText);
     return r.arrayBuffer();
   }).then(function (buf) {
