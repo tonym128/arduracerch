@@ -143,14 +143,17 @@ All knobs are `-D`-overridable and default to the TTGO T-Display:
 | Knob | Default | Notes |
 |---|---|---|
 | `CHGAME_PIN_TFT_MOSI/SCLK/CS/DC/RST/BL` | 19/18/5/16/23/4 | T-Display wiring. **MOSI is 19, not the variant file's 23** — the lilygo_t_display variant's pins_arduino.h is wrong for this board. |
+| `CHGAME_PIN_TFT_PWR` | 14 | display power enable, driven HIGH at init ("mandatory on TTGO T-Display"); `-1` if the rail is tied |
 | `CHGAME_TFT_BL_ON` | 1 | backlight active level |
 | `CHGAME_SPI_HZ` | 24 MHz | ST7789 takes ~62.5 MHz; wiring quality decides |
+| `CHGAME_PANEL_ROTATION` | 90 | 0/90/180/270; picks the MADCTL byte (LovyanGFX's table) and the window starts |
 | `CHGAME_PIN_BUZZER` | 25 | passive buzzer via LEDC; `-1` disables audio |
-| `CHGAME_TOUCH_BUTTONS` / `CHGAME_TOUCH_COUNT` | 9 entries | the touch-pin table (see below) |
-| `CHGAME_TOUCH_THRESHOLD` | 40 | `touchRead()` below this = pressed; tune per PCB |
+| `CHGAME_TOUCH_BUTTONS` / `CHGAME_TOUCH_COUNT` | 8 entries | button table: 6 touch + 2 digital (see below) |
+| `CHGAME_TOUCH_THRESHOLD_PERCENT` / `_FLOOR` | 75 / 8 | press = touch reading below 75% of the pin's boot baseline, floor 8 counts |
+| `CHGAME_TOUCH_DEBUG` | 1 | prints the calibrated baselines at boot (115200) |
 | `GFX_W` / `GFX_H` | 128/128 | game panel geometry (must be even, multiple of 8) |
 | `PANEL_W` / `PANEL_H` | 135/240 | physical panel |
-| `GFX_PANEL_X` / `GFX_PANEL_Y` | centred | where the game window sits in the panel |
+| `GFX_PANEL_X` / `GFX_PANEL_Y` | centred | where the game window sits in the panel (counts along the rotated axes at 90/270) |
 | `ST7789_COL_OFFSET` / `ST7789_ROW_OFFSET` | 52/40 | ST7789 GRAM origin for 135x240 portrait |
 
 ### 5. Test on the device
@@ -179,6 +182,30 @@ A game written for the CHGame 128x128 panel needs no geometry changes — the
 window defaults are exactly that. Only change `GFX_W`/`GFX_H` if you want
 the game itself to draw bigger (its layout code must agree).
 
+### Rotation
+
+`CHGAME_PANEL_ROTATION` (0/90/180/270, default 90) selects the MADCTL byte
+and the CASET/RASET window starts. The driver reproduces LovyanGFX's
+`Panel_LCD::setRotation()`/`set_window_16()` math exactly (the reference
+that works on this panel via nestickle), so for the T-Display:
+
+| Rotation | MADCTL | CASET start | RASET start |
+|---|---|---|---|
+| 0 (portrait) | 0x00 | 52 | 40 |
+| 90 | 0x64 (MV·MX·MH) | 40 | 53 |
+| 180 | 0xD4 | 53 | 40 |
+| 270 | 0xB4 | 40 | 52 |
+
+Note the 90-degree RASET start is **53, not 52**: the 135 px axis sits at
+(240−135)/2 = 52.5 of the GRAM column axis, and LovyanGFX's mirror formula
+lands on 53. Mirroring itself is done by the controller (the MX/MY/MH bits),
+never by the coordinate math — the window is always the plain
+`logical + start` sums and the pixel stream stays row-major.
+
+At init the driver clears the whole visible panel (black) before the
+backlight comes up, so the strips around the game window are clean instead
+of power-on GRAM noise; the game only repaints its own 128x128 window.
+
 ---
 
 ## Touch buttons (the PCB shim)
@@ -189,15 +216,40 @@ The ESP32 has exactly ten touch-capable GPIOs:
 T0=4  T1=0  T2=2  T3=15  T4=13  T5=12  T6=14  T7=27  T8=33  T9=32
 ```
 
-(GPIO34-39 are input-only and **not** touch-capable.) A finger — or a copper
-pad on the mount PCB — pulls the capacitance down and `touchRead(pin)` drops
-below `CHGAME_TOUCH_THRESHOLD`. The table in `pins_esp32.h` maps each pin to
-one CHGame button mask (`A_BUTTON`..`SELECT_BUTTON`, the framework's own
-names); entries can be added, removed or re-pointed freely, and
-`CHGAME_TOUCH_COUNT` must match the new entry count.
+(GPIO34-39 are input-only and **not** touch-capable.)
 
-Default table: all ten except GPIO4 (the T-Display's backlight), with
-GPIO32 as a spare second SELECT.
+The untouched level of a touch pin varies a lot with trace length and
+whatever the PCB routes nearby, so there is **no fixed threshold**: every
+touch pin is calibrated at boot (`chgame_buttonsInit()`, lazily from the
+first `chgame.readButtons()` — 32 samples averaged, 2 ms apart) and a press
+is a drop below `CHGAME_TOUCH_THRESHOLD_PERCENT` (75%) of that pin's own
+baseline, with `CHGAME_TOUCH_THRESHOLD_FLOOR` (8 counts) as the minimum
+press depth. Same scheme as nestickle/anotheresp32. With
+`CHGAME_TOUCH_DEBUG` (default 1) the baselines print once at boot on the
+serial monitor — the quickest way to spot a mis-wired trace.
+
+The table in `pins_esp32.h` maps each entry to one CHGame button mask
+(`A_BUTTON`..`SELECT_BUTTON`, the framework's own names) and to a kind:
+`digital=0` is capacitive (boot-calibrated), `digital=1` is a plain GPIO
+button (pull-up, active LOW; GPIO34-39 have no internal pull-ups). Entries
+can be added, removed or re-pointed freely, and `CHGAME_TOUCH_COUNT` must
+match the new entry count.
+
+Default table = the routed handheld PCB's wiring (nestickle's):
+
+| Button | Pin | Kind |
+|---|---|---|
+| UP | 15 (T3) | touch |
+| DOWN | 32 (T9) | touch |
+| LEFT | 2 (T2) | touch |
+| RIGHT | 13 (T4) | touch |
+| A | 27 (T7) | touch |
+| B | 33 (T8) | touch |
+| START | 35 | digital, external pull-up |
+| SELECT | 0 (T1, boot) | digital, internal pull-up |
+
+GPIO4 stays off the table (the T-Display's backlight) and GPIO14 is the
+display power enable (`CHGAME_PIN_TFT_PWR`), so neither is a button here.
 
 **Strapping-pin caveats for PCB traces:**
 

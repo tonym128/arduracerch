@@ -68,7 +68,8 @@
 // ---------------------------------------------------------------------------
 // Physical panel placement (ESP32 backend: ST7789 135x240).
 // The game draws into a GFX_W x GFX_H window which the driver places
-// inside the physical panel. Defaults centre 128x128 in 135x240.
+// inside the physical panel. Defaults centre 128x128 in 135x240, rotated
+// 90 degrees (landscape: the 240 px axis is horizontal).
 // Override with -D build flags for another panel or layout.
 // ---------------------------------------------------------------------------
 #ifndef PANEL_W
@@ -77,18 +78,40 @@
 #ifndef PANEL_H
 #define PANEL_H 240
 #endif
-/// X offset of the game window's left edge on the physical panel.
+
+/// Panel rotation in degrees clockwise: 0, 90, 180 or 270. At 90/270 the
+/// driver sets MADCTL's MV bit, which transposes the controller's scan:
+/// CASET then addresses the panel's long axis and RASET the short one, and
+/// the panel placement below is interpreted in the ROTATED orientation
+/// (i.e. at 90 degrees GFX_PANEL_X counts along the panel's 240 px axis).
+/// The driver clears the whole panel at init, so the area around the game
+/// window is black, not power-on GRAM noise.
+#ifndef CHGAME_PANEL_ROTATION
+#define CHGAME_PANEL_ROTATION 90
+#endif
+
+/// X offset of the game window's left edge on the (rotated) physical panel.
 #ifndef GFX_PANEL_X
+#if CHGAME_PANEL_ROTATION == 90 || CHGAME_PANEL_ROTATION == 270
+#define GFX_PANEL_X ((PANEL_H - GFX_W) / 2)   // 56 at the defaults
+#else
 #define GFX_PANEL_X ((PANEL_W - GFX_W) / 2)
 #endif
-/// Y offset of the game window's top edge on the physical panel.
+#endif
+/// Y offset of the game window's top edge on the (rotated) physical panel.
 #ifndef GFX_PANEL_Y
+#if CHGAME_PANEL_ROTATION == 90 || CHGAME_PANEL_ROTATION == 270
+#define GFX_PANEL_Y ((PANEL_W - GFX_H) / 2)   // 3 at the defaults
+#else
 #define GFX_PANEL_Y ((PANEL_H - GFX_H) / 2)
 #endif
+#endif
+
 /// ST7789 135x240 panels start their active area at column 52 / row 40
 /// of the controller's 240x320 GRAM (portrait, MADCTL 0x00); add these
 /// to the window offsets so the panel's own origin lines up. Other ST7789
 /// geometries: 240x240 -> 0/80 (round tab) or 0/0; 170x320 -> 0/0.
+/// At 90/270 rotation the driver swaps them (CASET takes the row offset).
 #ifndef ST7789_COL_OFFSET
 #define ST7789_COL_OFFSET 52
 #endif

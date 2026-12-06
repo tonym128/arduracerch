@@ -31,17 +31,79 @@ void chgame_exitToMenu() {
 static const TouchButton TOUCH_TABLE[] = { CHGAME_TOUCH_BUTTONS };
 static const uint8_t TOUCH_N = CHGAME_TOUCH_COUNT;
 
+// Per-pin touch baselines, calibrated at boot (nestickle's scheme): the
+// untouched touchRead() level varies wildly with trace length and PCB
+// surroundings, so every touch pin gets its own threshold - a fixed global
+// one either never fires or fires constantly.
+static uint16_t s_baseline[CHGAME_TOUCH_COUNT];
+static bool s_calibrated = false;
+
 // Weak hook: if the sketch defines chgame_beforeExit(), it runs before the
 // restart (e.g. to flush a pending save).
 extern "C" void chgame_beforeExit(void) __attribute__((weak));
 
+/// Average of SAMPLES readings 2 ms apart - the untouched capacitance level.
+static uint16_t calibrateTouchPin(uint8_t pin) {
+    uint32_t sum = 0;
+    const int SAMPLES = 32;
+    for (int i = 0; i < SAMPLES; i++) {
+        sum += touchRead(pin);
+        delay(2);
+    }
+    return (uint16_t)(sum / SAMPLES);
+}
+
+/// One-time button init, called from CHGame::boot(): calibrate every touch
+/// pin's baseline and set the digital buttons' pull-up directions. Prints
+/// the baselines so a mis-wired PCB is obvious on the serial monitor.
+static void chgame_buttonsInit() {
+    if (s_calibrated) return;
+    for (uint8_t i = 0; i < TOUCH_N; i++) {
+        if (TOUCH_TABLE[i].digital) {
+            // Active LOW with a pull-up; GPIO34-39 have no internal pull-ups.
+            pinMode(TOUCH_TABLE[i].pin,
+                    TOUCH_TABLE[i].pin >= 34 ? INPUT : INPUT_PULLUP);
+        } else {
+            s_baseline[i] = calibrateTouchPin(TOUCH_TABLE[i].pin);
+        }
+    }
+    s_calibrated = true;
+#if CHGAME_TOUCH_DEBUG
+    // The game never touches Serial; grab it at the monitor's usual baud
+    // (nestickle's prints work the same way).
+    Serial.begin(115200);
+    delay(300);   // let the monitor attach before the first line
+    Serial.printf("[touch] baselines:");
+    for (uint8_t i = 0; i < TOUCH_N; i++) {
+        if (TOUCH_TABLE[i].digital) Serial.printf(" btn%d", TOUCH_TABLE[i].pin);
+        else Serial.printf(" p%d:%u", TOUCH_TABLE[i].pin, s_baseline[i]);
+    }
+    Serial.println();
+#endif
+}
+
+/// Press threshold for one calibrated touch pin: a percentage of its own
+/// baseline, but never a drop of less than the floor count (low-baseline
+/// pins are noisy; require a real drop there).
+static inline bool touchPinPressed(uint8_t i) {
+    uint16_t baseline = s_baseline[i];
+    if (baseline == 0) return false;
+    uint16_t cur = touchRead(TOUCH_TABLE[i].pin);
+    uint16_t threshold =
+        (uint16_t)((uint32_t)baseline * CHGAME_TOUCH_THRESHOLD_PERCENT / 100);
+    if (baseline > 12 && threshold > baseline - CHGAME_TOUCH_THRESHOLD_FLOOR)
+        threshold = baseline - CHGAME_TOUCH_THRESHOLD_FLOOR;
+    return cur < threshold;
+}
+
 uint8_t chgame_readButtons() {
+    if (!s_calibrated) chgame_buttonsInit();
     uint8_t m = 0;
     for (uint8_t i = 0; i < TOUCH_N; i++) {
-        // A finger (or the PCB's trace pad) pulls the capacitance down:
-        // touchRead() drops below the threshold while touched.
-        if (touchRead(TOUCH_TABLE[i].pin) < CHGAME_TOUCH_THRESHOLD)
-            m |= TOUCH_TABLE[i].button;
+        bool down = TOUCH_TABLE[i].digital
+                        ? (digitalRead(TOUCH_TABLE[i].pin) == LOW)
+                        : touchPinPressed(i);
+        if (down) m |= TOUCH_TABLE[i].button;
     }
     return m;
 }

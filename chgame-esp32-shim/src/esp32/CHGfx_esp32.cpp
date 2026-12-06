@@ -35,7 +35,31 @@ static SPIClass s_spi(VSPI);              // VSPI: SCLK 18, MOSI 19 on T-Display
                                           // the generic VSPI MISO pin)
 static uint8_t  s_spiDiv   = GFX_DIV2;
 static uint8_t  s_colorMode = GFX_16BPP;
-static uint8_t  s_madctl   = 0x00;      // portrait, RGB order
+
+/// CHGAME_PANEL_ROTATION -> MADCTL byte (ST7789, 135x240 panel), taken
+/// verbatim from LovyanGFX's Panel_LCD::getMadCtl() table (nestickle runs
+/// this exact panel through it). The MV bit (0x20) transposes the
+/// controller's scan, which is what a 90/270 degree rotation is; MX/MH/MY
+/// mirror it. Colour order is RGB (the BGR bit stays clear) - the
+/// T-Display's panel is wired RGB, confirmed by nestickle's rgb_order=true
+/// (LovyanGFX's MAD_RGB = 0x00).
+///
+/// MH matters together with MX: LovyanGFX sends both at 90 degrees
+/// (MV|MX|MH) and the panel renders correctly through it, so the shim
+/// reproduces the byte verbatim rather than guessing which mirror bits the
+/// controller needs. Window bounds stay plain low->high offsets (see
+/// panelColStart()/panelRowStart() below); the controller does the
+/// mirroring inside the window.
+static uint8_t rotationMadctl(void) {
+    switch (CHGAME_PANEL_ROTATION) {
+        case 90:  return 0x64;   // MV | MX | MH   (LovyanGFX rotation 1)
+        case 180: return 0xD4;   // MX | MH | MY | ML (LovyanGFX rotation 2)
+        case 270: return 0xB4;   // MV | MY | ML      (LovyanGFX rotation 3)
+        default:  return 0x00;   // portrait
+    }
+}
+
+static uint8_t  s_madctl   = rotationMadctl();
 static bool     s_inverted = true;      // ST7789 IPS panels need INVON
 static int16_t  s_colStart = 0;         // gfx_setPanelOffsets() overrides
 static int16_t  s_rowStart = 0;
@@ -87,10 +111,65 @@ static void panelWindow(uint16_t x0, uint16_t y0, uint16_t x1, uint16_t y1) {
 }
 
 // ---------------------------------------------------------------------------
+// Logical (rotated-frame) -> GRAM window mapping
+//
+// This mirrors LovyanGFX's Panel_LCD math exactly (verified against
+// Panel_LCD.cpp setRotation()/set_window_16(), the reference that works on
+// this panel via nestickle). With offset_rotation = 0 and the T-Display cfg
+// (ox=52, oy=40, pw=135, ph=240, mw=240, mh=320):
+//
+//   rotation 0 (portrait):  colstart = ox = 52,  rowstart = oy = 40
+//   rotation 1 (90 deg):    colstart = oy = 40,  rowstart = mh-(ph+oy) = 53
+//   rotation 2 (180 deg):   colstart = mw-(pw+ox) = 53, rowstart = mh-(ph+oy) = 40
+//   rotation 3 (270 deg):   colstart = oy = 40,  rowstart = oy = 52
+//
+// (an odd internal rotation swaps ox<->oy, pw<->ph and mw<->mh first; the
+// rowstart formula's 0b10010110 mask selects the mirrored end for
+// rotations 1, 2, 4 and 7 - LovyanGFX's own comment.)
+//
+// Two things this model gets right that ad-hoc math got wrong:
+//  - The 135 px axis really starts at GRAM column 53 in the 90-degree
+//    rotation, not 52: (240-135)/2 = 52.5, and LovyanGFX's mirror formula
+//    lands on 53. Filling/clearing from 52 leaves a one-column seam.
+//  - Mirroring is NOT applied to the coordinates. With MADCTL's MX/MY/MH
+//    bits set, the controller mirrors the scan inside the window itself;
+//    the window bounds are always the plain low->high sums above, and the
+//    pixel stream stays row-major in logical coordinates.
+// ---------------------------------------------------------------------------
+static uint16_t panelColStart(void) {
+    // LovyanGFX _colstart, derived per rotation (see table above).
+    switch (CHGAME_PANEL_ROTATION) {
+        case 90:  return ST7789_ROW_OFFSET;                      // 40
+        case 180: return (uint16_t)(240 - (PANEL_W + ST7789_COL_OFFSET)); // 53
+        case 270: return ST7789_ROW_OFFSET;                      // 40
+        default:  return ST7789_COL_OFFSET;                      // 52
+    }
+}
+static uint16_t panelRowStart(void) {
+    // LovyanGFX _rowstart, derived per rotation (see table above).
+    switch (CHGAME_PANEL_ROTATION) {
+        case 90:  return (uint16_t)(240 - (PANEL_W + ST7789_COL_OFFSET)); // 53
+        case 180: return ST7789_ROW_OFFSET;                      // 40
+        case 270: return ST7789_COL_OFFSET;                      // 52
+        default:  return ST7789_ROW_OFFSET;                      // 40
+    }
+}
+
+// ---------------------------------------------------------------------------
 // ST7789 initialisation (135x240 portrait; the sequence is the common one
 // for ST7789V IPS panels - COLMOD 0x05 = 16 bpp, INVON, NORON, DISPON)
 // ---------------------------------------------------------------------------
+static void panelClear(uint16_t rgb565 = 0x0000);
+
 static void panelInit() {
+    // Display power rail first (GPIO14 on the TTGO T-Display - "mandatory",
+    // same as nestickle's display init). 50 ms before anything else.
+    if (CHGAME_PIN_TFT_PWR >= 0) {
+        pinMode(CHGAME_PIN_TFT_PWR, OUTPUT);
+        digitalWrite(CHGAME_PIN_TFT_PWR, HIGH);
+        delay(50);
+    }
+
     // Hardware reset
     if (CHGAME_PIN_TFT_RST >= 0) {
         pinMode(CHGAME_PIN_TFT_RST, OUTPUT);
@@ -108,7 +187,7 @@ static void panelInit() {
     delay(120);
     panelCmd(0x3A);  // COLMOD: 0x05 = 16 bits/px (RGB565)
     panelData(0x05);
-    panelCmd(0x36);  // MADCTL: portrait, RGB order
+    panelCmd(0x36);  // MADCTL: rotation + colour order (rotationMadctl())
     panelData(s_madctl);
     if (s_inverted) panelCmd(0x21);   // INVON (IPS panels)
     panelCmd(0x13);  // NORON
@@ -116,11 +195,50 @@ static void panelInit() {
     panelCmd(0x29);  // DISPON
     delay(10);
 
+    // Clear the WHOLE panel before the backlight comes up: the game only
+    // repaints its 128x128 window, so anything outside it (power-on GRAM
+    // noise, the previous program's pixels) would otherwise stay garbage.
+    // Black through the palette-independent path (raw RGB565 zeros).
+    panelClear();
+
     // Backlight on (PWM-capable pin; plain on/off here)
     if (CHGAME_PIN_TFT_BL >= 0) {
         pinMode(CHGAME_PIN_TFT_BL, OUTPUT);
         digitalWrite(CHGAME_PIN_TFT_BL, CHGAME_TFT_BL_ON ? HIGH : LOW);
     }
+}
+
+/// Fill the panel's VISIBLE area with one RGB565 colour, ignoring the game
+/// window placement. Used once at init so the strips around the game window
+/// are black instead of power-on GRAM noise. The visible area is the whole
+/// logical panel (panelColStart()/panelRowStart() + the rotated extents) -
+/// filling the whole 240x320 GRAM instead would waste ~2/3 of the SPI time
+/// on invisible pixels.
+static void panelClear(uint16_t rgb565) {
+    // Logical panel extents for the rotation (LovyanGFX _width/_height).
+    uint16_t lw = (CHGAME_PANEL_ROTATION == 90 || CHGAME_PANEL_ROTATION == 270)
+                ? PANEL_H : PANEL_W;
+    uint16_t lh = (CHGAME_PANEL_ROTATION == 90 || CHGAME_PANEL_ROTATION == 270)
+                ? PANEL_W : PANEL_H;
+
+    // Window over the visible area, then stream flat colour pixels.
+    panelWindow(panelColStart(), panelRowStart(),
+                (uint16_t)(panelColStart() + lw - 1),
+                (uint16_t)(panelRowStart() + lh - 1));
+
+    uint8_t buf[256];
+    for (int i = 0; i < 128; i++) {
+        buf[2 * i] = rgb565 >> 8;
+        buf[2 * i + 1] = rgb565 & 0xFF;
+    }
+    digitalWrite(CHGAME_PIN_TFT_DC, HIGH);
+    digitalWrite(CHGAME_PIN_TFT_CS, LOW);
+    for (uint32_t n = (uint32_t)lw * lh * 2u; n;) {
+        uint32_t k = n < sizeof(buf) ? n : sizeof(buf);
+        s_spi.writeBytes(buf, k);
+        n -= k;
+    }
+    digitalWrite(CHGAME_PIN_TFT_CS, HIGH);
 }
 
 // ---------------------------------------------------------------------------
@@ -204,12 +322,17 @@ void gfx__flushImpl(void) {
     uint16_t pal[16];
     gfx__paletteTake(pal);
 
-    // Game window placement inside the physical panel. The ST7789's GRAM
-    // origin sits at (ST7789_COL_OFFSET, ST7789_ROW_OFFSET) for a 135x240
-    // panel; gfx_setPanelOffsets() can override the whole placement.
-    uint16_t x0 = (uint16_t)(GFX_PANEL_X + s_colStart + ST7789_COL_OFFSET);
-    uint16_t y0 = (uint16_t)(GFX_PANEL_Y + s_rowStart + ST7789_ROW_OFFSET);
-    panelWindow(x0, y0, (uint16_t)(x0 + GFX_W - 1), (uint16_t)(y0 + GFX_H - 1));
+    // Game window placement inside the physical panel, LovyanGFX-style:
+    // CASET = logical x + panelColStart(), RASET = logical y +
+    // panelRowStart() (plus any gfx_setPanelOffsets() override). The
+    // controller's MADCTL bits do the mirroring; the stream below stays
+    // row-major in logical coordinates, exactly like LovyanGFX's.
+    {
+        uint16_t gx = (uint16_t)(GFX_PANEL_X + s_colStart) + panelColStart();
+        uint16_t gy = (uint16_t)(GFX_PANEL_Y + s_rowStart) + panelRowStart();
+        panelWindow(gx, gy,
+                    (uint16_t)(gx + GFX_W - 1), (uint16_t)(gy + GFX_H - 1));
+    }
 
     static uint8_t row[GFX_W * 2];
     digitalWrite(CHGAME_PIN_TFT_DC, HIGH);
@@ -247,10 +370,10 @@ void gfx_setWriteColorLut(bool on) { s_lutWrite = on; }
 /// Fill a rectangle with one RGB565 colour, bypassing the palette.
 void gfx_directFillRect(uint8_t x, uint8_t y, uint8_t w, uint8_t h, uint16_t rgb565) {
     if (!s_began) return;
-    panelWindow((uint16_t)(GFX_PANEL_X + x + ST7789_COL_OFFSET),
-                (uint16_t)(GFX_PANEL_Y + y + ST7789_ROW_OFFSET),
-                (uint16_t)(GFX_PANEL_X + x + w - 1 + ST7789_COL_OFFSET),
-                (uint16_t)(GFX_PANEL_Y + y + h - 1 + ST7789_ROW_OFFSET));
+    uint16_t gx = (uint16_t)(GFX_PANEL_X + x) + panelColStart();
+    uint16_t gy = (uint16_t)(GFX_PANEL_Y + y) + panelRowStart();
+    panelWindow(gx, gy,
+                (uint16_t)(gx + w - 1), (uint16_t)(gy + h - 1));
     uint8_t buf[128];
     for (int i = 0; i < 64; i++) { buf[2 * i] = rgb565 >> 8; buf[2 * i + 1] = rgb565 & 0xFF; }
     digitalWrite(CHGAME_PIN_TFT_DC, HIGH);
