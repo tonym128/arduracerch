@@ -24,6 +24,20 @@ Requires `arduino-cli` with the `CHGame:ch32v` board package:
 
 Outputs `build/rev0/ArduRacerCH.ino.bin`, `build/rev1/ArduRacerCH.ino.bin`, and `download/ArduRacerCH.chgame`.
 
+## ESP32 port
+
+ARDURACER CH also runs on the ESP32 (LilyGO TTGO T-Display, ST7789 135x240)
+through the reusable `chgame-esp32-shim`, and on the desktop through a host
+test harness — the game source is never modified:
+
+```sh
+./build_host.sh     # desktop harness, dumps frames as PNGs (no hardware)
+./build_esp32.sh    # ESP32 sketch for arduino-cli
+```
+
+See [PORTING.md](PORTING.md) for the full process, panel/touch-pin
+configuration, and how to port the next CHGame game.
+
 ## License
 
 MIT License — see [LICENSE](LICENSE) (same license as ArduRacerFx). Third-party runtime & emulator notices are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
