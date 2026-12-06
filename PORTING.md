@@ -148,7 +148,7 @@ All knobs are `-D`-overridable and default to the TTGO T-Display:
 | `CHGAME_SPI_HZ` | 24 MHz | ST7789 takes ~62.5 MHz; wiring quality decides |
 | `CHGAME_PANEL_ROTATION` | 90 | 0/90/180/270; picks the MADCTL byte (LovyanGFX's table) and the window starts |
 | `CHGAME_PIN_BUZZER` | 25 | passive buzzer via LEDC; `-1` disables audio |
-| `CHGAME_TOUCH_BUTTONS` / `CHGAME_TOUCH_COUNT` | 8 entries | button table: 6 touch + 2 digital (see below) |
+| `CHGAME_TOUCH_BUTTONS` / `CHGAME_TOUCH_COUNT` | 7 entries | button table: 5 touch + 2 digital (see below) |
 | `CHGAME_TOUCH_THRESHOLD_PERCENT` / `_FLOOR` | 75 / 8 | press = touch reading below 75% of the pin's boot baseline, floor 8 counts |
 | `CHGAME_TOUCH_DEBUG` | 1 | prints the calibrated baselines at boot (115200) |
 | `GFX_W` / `GFX_H` | 128/128 | game panel geometry (must be even, multiple of 8) |
@@ -235,7 +235,7 @@ button (pull-up, active LOW; GPIO34-39 have no internal pull-ups). Entries
 can be added, removed or re-pointed freely, and `CHGAME_TOUCH_COUNT` must
 match the new entry count.
 
-Default table = the routed handheld PCB's wiring (nestickle's):
+Default table (bare T-Display — see the note below for the PCB variant):
 
 | Button | Pin | Kind |
 |---|---|---|
@@ -244,12 +244,19 @@ Default table = the routed handheld PCB's wiring (nestickle's):
 | LEFT | 2 (T2) | touch |
 | RIGHT | 13 (T4) | touch |
 | A | 27 (T7) | touch |
-| B | 33 (T8) | touch |
+| B | 0 (T1, BOOT button) | digital, internal pull-up |
 | START | 35 | digital, external pull-up |
-| SELECT | 0 (T1, boot) | digital, internal pull-up |
 
 GPIO4 stays off the table (the T-Display's backlight) and GPIO14 is the
 display power enable (`CHGAME_PIN_TFT_PWR`), so neither is a button here.
+
+**Why B is on the BOOT button:** GPIO33 (the routed PCB's B trace) has no
+connection on the bare T-Display, so its touch baseline calibrates fine but
+a finger never pulls it — B is dead there. The default table therefore maps
+B to GPIO0, the T-Display's own BOOT button (digital, active LOW), and drops
+SELECT (no other free pin; START's 3 s hold-to-exit is unaffected). For the
+routed handheld PCB, redefine `CHGAME_TOUCH_BUTTONS` with nestickle's full
+table — B on 33 (touch), SELECT back on 0 — and set `CHGAME_TOUCH_COUNT 8`.
 
 **Strapping-pin caveats for PCB traces:**
 

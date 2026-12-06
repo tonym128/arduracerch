@@ -83,6 +83,14 @@
 // GPIO4 stays off the table (backlight) and GPIO14 is the display power
 // enable (CHGAME_PIN_TFT_PWR), so neither is a button here.
 //
+// T-Display-only adjustment: GPIO33 has no trace on the bare board, so its
+// touch baseline looks fine but a finger never pulls it - the B button is
+// dead there. The default table therefore moves B onto GPIO0, the T-Display's
+// BOOT button (digital, internal pull-up, active LOW), and drops SELECT
+// (no other free pin; START's 3 s hold-to-exit is unaffected). Once the
+// routed PCB's B trace exists, redefine CHGAME_TOUCH_BUTTONS with the
+// nestickle table to get B on 33 and SELECT back on 0.
+//
 // Strapping-pin caveats for PCB traces:
 //   GPIO0  BOOT button, internal pull-up at reset - fine as a button.
 //   GPIO2  boot-mode pull-down (floats) - usually fine.
@@ -122,13 +130,12 @@ struct TouchButton {
     { 2,  LEFT_BUTTON,   0 }, \
     { 13, RIGHT_BUTTON,  0 }, \
     { 27, A_BUTTON,      0 }, \
-    { 33, B_BUTTON,      0 }, \
-    { 35, START_BUTTON,  1 }, \
-    { 0,  SELECT_BUTTON, 1 }
+    { 0,  B_BUTTON,      1 }, \
+    { 35, START_BUTTON,  1 }
 #endif
 
 /// Number of entries in the table above. Ports that change CHGAME_TOUCH_BUTTONS
 /// must redefine this too (the macro can't count its own entries).
 #ifndef CHGAME_TOUCH_COUNT
-#define CHGAME_TOUCH_COUNT 8
+#define CHGAME_TOUCH_COUNT 7
 #endif
